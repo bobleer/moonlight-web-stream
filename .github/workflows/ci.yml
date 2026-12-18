@@ -103,6 +103,8 @@ jobs:
       run: cross build --locked --release --target ${{ matrix.target }}
 
     - name: Build
+      env:
+        CARGO_PROFILE_RELEASE_OPT_LEVEL: z
       run: |
         rm -rf web-server
         mv target/${{ matrix.target }}/release/web-server${{ matrix.app-suffix }} web-server${{ matrix.app-suffix }}
