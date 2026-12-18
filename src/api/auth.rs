@@ -10,6 +10,7 @@ use actix_web::{
     web::{Data, Json},
 };
 use futures::future::{Ready, ready};
+use serde::Deserialize;
 use std::{pin::Pin, time::Duration};
 
 use crate::app::{
@@ -187,13 +188,46 @@ pub async fn auth_middleware(
 }
 
 pub fn build_cookie<'a>(app: &'a App, expiration: Duration, session_str: &'a str) -> Cookie<'a> {
+    let prefix = app.config().web_server.url_path_prefix.as_str();
+    let cookie_path = if prefix.is_empty() { "/" } else { prefix };
     Cookie::build(COOKIE_SESSION_TOKEN_NAME, session_str)
-        .path(&app.config().web_server.url_path_prefix)
-        .same_site(SameSite::Strict)
+        .path(cookie_path)
+        .same_site(SameSite::Lax)
         .http_only(true) // not accessible via js
         .secure(app.config().web_server.session_cookie_secure)
         .expires(Expiration::DateTime(OffsetDateTime::now_utc() + expiration))
         .finish()
+}
+
+#[derive(Deserialize)]
+struct SessionLoginQuery {
+    token: String,
+    #[serde(default)]
+    redirect: Option<String>,
+}
+
+/// Validates an existing session token issued by `/api/login`, installs the `mlSession`
+/// cookie, and redirects to a local relative path (e.g. `/stream.html?hostId=0&appId=...`)
+/// for embedded WebView hosts such as OpenBitFun.
+#[get("/session-login")]
+async fn session_login(
+    app: Data<App>,
+    actix_web::web::Query(query): actix_web::web::Query<SessionLoginQuery>,
+) -> Result<HttpResponse, AppError> {
+    let token = SessionToken::decode(query.token.trim())?;
+    let _user = app.user_by_auth(UserAuth::Session(token)).await?;
+
+    let redirect = query
+        .redirect
+        .as_deref()
+        .filter(|path| path.starts_with('/') && !path.starts_with("//"))
+        .unwrap_or("/");
+
+    let session_expiration = app.config().web_server.session_cookie_expiration;
+    Ok(HttpResponse::Found()
+        .insert_header(("Location", redirect))
+        .cookie(build_cookie(&app, session_expiration, query.token.trim()))
+        .finish())
 }
 
 #[get("/authenticate")]
