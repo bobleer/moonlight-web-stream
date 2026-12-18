@@ -59,7 +59,7 @@ jobs:
             runner: macos-26
           - target: x86_64-apple-darwin
             app-suffix: ""
-            runner: macos-26-intel
+            runner: macos-26
 
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
@@ -95,7 +95,9 @@ jobs:
     # Build
     - name: Build with cargo
       if: matrix.runner != null
-      run: cargo build --locked --release --target ${{ matrix.target }}
+      run: |
+        rustup target add ${{ matrix.target }}
+        cargo build --locked --release --target ${{ matrix.target }}
     - name: Build with cross
       if: matrix.runner == null
       run: cross build --locked --release --target ${{ matrix.target }}
